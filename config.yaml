@@ -1,0 +1,126 @@
+# ASX200 Radar control panel.
+# Thresholds, weights, and limits live here. Strategy code reads this file;
+# it does not keep its own copies of these numbers.
+
+market:
+  timezone: Australia/Sydney
+  close_hour: 16
+  close_minute: 0
+  # Wait past the official close so the daily bar is the closing auction, not a partial bar.
+  close_buffer_minutes: 10
+  index_ticker: "^AXJO"
+  # Optional ASX closure dates (YYYY-MM-DD). Weekends are always skipped.
+  # An empty list means "weekends only" — public holidays are not built in.
+  holidays: []
+
+universe:
+  constituents_path: data/asx200.csv
+  min_history_years: 2
+  min_avg_daily_value_aud: 2000000
+  avg_value_lookback_days: 63
+
+database:
+  url: sqlite:///data/radar.db
+
+logging:
+  level: INFO
+  directory: logs
+
+data:
+  # A fetch after the close stays fresh until the next afternoon's run.
+  price_ttl_hours: 16
+  fundamentals_ttl_hours: 24
+  # Completed history is not re-downloaded on every backtest month.
+  history_is_final_after_days: 5
+  fetch_retries: 2
+  retry_sleep_seconds: 1.0
+  # Yahoo reports debt/equity in percent (50 means 0.50x). Set false for a vendor that returns a ratio.
+  debt_to_equity_is_percent: true
+  # A dividend yield above this decimal is treated as Yahoo's legacy percent form (4.5 -> 0.045).
+  max_plausible_decimal_yield: 0.25
+  # ROE, margins, growth, and payout above this absolute value are treated as percents (18 -> 0.18).
+  ratio_percent_threshold: 2.0
+  # Annual statements are treated as public this many days after period-end (used by the backtest).
+  statement_reporting_lag_days: 60
+
+# Positive factors are weighted to 1.0. Risk is a separate point penalty, capped below.
+# Composite = sum(weight * factor_score) - risk_penalty, then clamped to 0..100.
+# Factor scores themselves are 0..100. Labels such as High/Medium are not set here;
+# they are assigned later from measured backtest hit rates.
+regimes:
+  risk_on:
+    score_threshold: 78
+    max_alerts: 3
+    weights:
+      trend: 0.28
+      quality: 0.14
+      growth: 0.22
+      valuation: 0.14
+      income: 0.08
+      analyst: 0.14
+  neutral:
+    score_threshold: 80
+    max_alerts: 3
+    weights:
+      trend: 0.20
+      quality: 0.20
+      growth: 0.18
+      valuation: 0.18
+      income: 0.12
+      analyst: 0.12
+  risk_off:
+    score_threshold: 88
+    max_alerts: 1
+    weights:
+      trend: 0.12
+      quality: 0.28
+      growth: 0.10
+      valuation: 0.18
+      income: 0.22
+      analyst: 0.10
+
+signals:
+  core_factors: [trend, quality, growth, valuation]
+  core_factor_min: 60
+  core_factors_required: 3
+  min_upside: 0.15
+  cooldown_days: 30
+  score_improvement_to_realert: 5
+  thesis_deterioration_score: 60
+  earnings_blackout_days: 5
+  entry_zone_atr_multiple: 0.5
+  stop_atr_multiple: 2.0
+  atr_period: 14
+  target_months: 12
+
+risk_penalty:
+  max_points: 20
+  high_volatility: 6
+  large_drawdown: 6
+  high_leverage: 5
+  earnings_within_blackout: 5
+  commodity_dependence: 3
+
+# GICS sectors treated as commodity-dependent by the risk penalty.
+# Match these to the sector column in data/asx200.csv.
+# Yahoo's own label (for example "Basic Materials") is a different taxonomy and is not used here.
+commodity_sectors:
+  - Materials
+  - Energy
+
+confidence:
+  # These cutoffs only name a hit rate the backtest has already measured.
+  # They are not a substitute for that measurement. Before the first backtest,
+  # signals stay uncalibrated.
+  high_min_hit_rate: 0.55
+  medium_min_hit_rate: 0.40
+  hit_return_threshold: 0.15
+  # Buckets are half-open: [min, max). A score of 80 lands in 80-85, not 75-80.
+  buckets:
+    - {name: "70-75", min: 70, max: 75}
+    - {name: "75-80", min: 75, max: 80}
+    - {name: "80-85", min: 80, max: 85}
+    - {name: "85+", min: 85, max: 101}
+
+# Franking credits are deferred. The income factor will use cash dividend yield until a franking source is added.
+disclaimer: "General information only, not financial advice. Past performance does not guarantee future results. Consider your own circumstances or speak to a licensed adviser."
